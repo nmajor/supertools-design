@@ -4,7 +4,7 @@
 //
 // Gate on the credential / CLI / domain prerequisites for the service set:
 // Polar MoR payments, OpenRouter/OpenAI/Fireworks LLM providers, DataForSEO
-// scraping, MXroute mailboxes + Chatwoot support (both required), two-account
+// scraping, Chatwoot support (required), two-account
 // Cloudflare split (platform + SITES incl. R2 S3 creds).
 // All keys live in .env; the machine env also carries DataForSEO/OpenRouter/
 // OpenAI and wins on conflict (loadEnv never overrides process.env).
@@ -321,19 +321,6 @@ async function main() {
     });
   } else {
     fail('chatwoot probes', 'CHATWOOT_HOST empty — required probes skipped');
-  }
-
-  // 9c. MXroute DirectAdmin (support mailboxes). Required — same rule.
-  const mxServer = process.env.MXROUTE_SERVER;
-  if (mxServer) {
-    const auth = Buffer.from(
-      `${process.env.MXROUTE_USERNAME}:${process.env.MXROUTE_API_KEY}`
-    ).toString('base64');
-    await probe('mxroute directadmin', `https://${mxServer}:2222/CMD_API_DOMAIN`, {
-      headers: { Authorization: `Basic ${auth}` },
-    });
-  } else {
-    fail('mxroute directadmin', 'MXROUTE_SERVER empty — required probe skipped');
   }
 
   // 10. Porkbun (optional registrar fallback) — all-or-nothing group.

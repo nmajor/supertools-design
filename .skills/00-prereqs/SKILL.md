@@ -41,8 +41,8 @@ role table in `fonts.md`) and a primary colour (`--color-primary`, or any
 - `claude -p`, `codex exec`, and `gemini -p` all round-trip.
 - The Cloudflare PLATFORM token can read the project domain's zone.
 - **Required API probes:** Ahasend, Polar **sandbox** (MoR payments),
-  OpenRouter, DataForSEO, Chatwoot (platform + user tokens), MXroute
-  DirectAdmin, Rybbit host reachability, Healthchecks.
+  OpenRouter, DataForSEO, Chatwoot (platform + user tokens),
+  Rybbit host reachability, Healthchecks.
 - **Optional probes — run only when the keys are set** (every key in
   `envOptional`; blanks tolerated here, but named later skills hard-require
   them):
