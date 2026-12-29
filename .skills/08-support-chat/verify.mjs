@@ -12,13 +12,16 @@ const pass = (n, d = '') => { checks.push({ name: n, ok: true, detail: d }); };
 
 async function main() {
   loadEnv();
-  requireEnv(['CHATWOOT_HOST', 'CHATWOOT_PLATFORM_ACCESS_TOKEN', 'CHATWOOT_ACCESS_TOKEN', 'CHATWOOT_ACCOUNT_ID', 'MXROUTE_SERVER']);
+  requireEnv(['CHATWOOT_HOST', 'CHATWOOT_PLATFORM_ACCESS_TOKEN', 'CHATWOOT_ACCESS_TOKEN', 'CHATWOOT_ACCOUNT_ID']);
   const project = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, '.supertools-state', 'project.json'), 'utf-8'));
   const domain = project.domain;
   const accountId = process.env.CHATWOOT_ACCOUNT_ID;
-  const server = process.env.MXROUTE_SERVER;
 
   const acct = await platform(`/platform/api/v1/accounts/${accountId}`);
+  // Chatwoot builds reply addresses from this. With www. in it, replies go nowhere.
+  acct.body?.domain === domain
+    ? pass('account mail domain', domain)
+    : fail('account mail domain', `got ${acct.body?.domain ?? 'nothing'}, want ${domain}`);
   acct.ok ? pass(`account ${accountId} exists`, acct.body.name) : fail(`account ${accountId} exists`, JSON.stringify(acct.body).slice(0, 120));
 
   // owner resolved from CHATWOOT_ACCESS_TOKEN must be present AND admin here.
@@ -36,18 +39,17 @@ async function main() {
   const web = byName('Website chat');
   web && /webwidget/i.test(web.channel_type || '') ? pass('Website chat inbox (web_widget)', `id ${web.id}`) : fail('Website chat inbox (web_widget)', `missing or wrong channel (${web?.channel_type})`);
 
-  // Email inboxes: assert channel points at MXroute (address/ports/email).
+  // Email inboxes: right address, no mail login of their own (07 and Chatwoot's server-wide SMTP carry the mail).
   for (const [name, email] of [['Support email', `support@${domain}`], ['Privacy email', `privacy@${domain}`]]) {
     const stub = byName(name);
     if (!stub) { fail(`${name} inbox`, 'missing'); continue; }
     const ib = (await app(`/api/v1/accounts/${accountId}/inboxes/${stub.id}`)).body;
     const okChan = /email/i.test(ib.channel_type || '');
-    const okImap = ib.imap_address === server && Number(ib.imap_port) === 993;
-    const okSmtp = ib.smtp_address === server && Number(ib.smtp_port) === 465;
+    const okShared = !ib.imap_enabled && !ib.smtp_enabled;
     const okEmail = ib.email === email;
-    okChan && okImap && okSmtp && okEmail
-      ? pass(`${name} → MXroute`, `${email} imap:993 smtp:465`)
-      : fail(`${name} → MXroute`, `chan=${ib.channel_type} email=${ib.email} imap=${ib.imap_address}:${ib.imap_port} smtp=${ib.smtp_address}:${ib.smtp_port}`);
+    okChan && okShared && okEmail
+      ? pass(`${name} uses shared mail`, email)
+      : fail(`${name} uses shared mail`, `chan=${ib.channel_type} email=${ib.email} imap=${ib.imap_enabled} smtp=${ib.smtp_enabled}`);
   }
 
   // env persistence

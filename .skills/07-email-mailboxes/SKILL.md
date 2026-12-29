@@ -1,58 +1,56 @@
 ---
 name: 07-email-mailboxes
-description: Provision MXroute mailboxes for support@ and privacy@ on the root domain, mirror the authoritative MX/SPF/DKIM/DMARC into Cloudflare, and persist the mailbox passwords. Inbound side of email — skill 08 (Chatwoot) connects to these mailboxes over IMAP/SMTP.
+description: Make support@, contact@ and privacy@ work on the root domain through Cloudflare. Email Routing sends all incoming mail to the shared router Worker, which posts it to Chatwoot; Email Sending lets Chatwoot reply as the domain. No mailboxes and no passwords.
 ---
 
-# 07 — Inbound mailboxes (MXroute)
+# 07 — Support addresses (Cloudflare)
 
-Set up the **inbound** half of email: real mailboxes for `support@<domain>`
-and `privacy@<domain>` on MXroute, plus the DNS that makes the root domain
-receive mail. Skill 08 wires Chatwoot to these over IMAP (fetch) + SMTP
-(agent replies); skill 09 routes the contact/privacy webforms through them.
+Makes `support@`, `contact@` and `privacy@<domain>` receive and send mail.
+There are no mailboxes to create. Skill 08 makes the Chatwoot inboxes this
+mail lands in.
 
-## Email architecture (how the two email skills fit)
+## Three kinds of mail, never mixed
 
-- **`email.<domain>` → Ahasend** (skill 06): transactional *sending* (receipts,
-  pack-ready). Reputation-isolated on the subdomain.
-- **`<domain>` root → MXroute** (this skill): inbound mailboxes for
-  `support@` / `privacy@`. Distinct names, no DNS conflict with skill 06.
+| Kind | Addresses | Receives | Sends |
+|---|---|---|---|
+| Support | `support@`, `contact@`, `privacy@` on the root domain | Cloudflare → router Worker → Chatwoot | Chatwoot → Cloudflare Email Sending |
+| App mail: sign-in links, receipts, alerts | `email.<domain>` (skill 06), reply-to `support@` | Replies arrive as support mail | Ahasend, from the app |
+| Outreach | Never on this setup | Not set up by these skills | A separate provider, chosen per project |
 
-## Authoritative DNS, not guessed
+- **Never send outreach, campaigns or cold email through Cloudflare or
+  Ahasend.** Both are for mail a customer's own action triggered. A complaint
+  there would take down support mail for every project on the account.
+- Never put an outreach address in Chatwoot, or a support address in an
+  outreach tool.
+- A project holds no mailbox password, IMAP or SMTP setting.
 
-Mail DNS is unforgiving, so nothing here is guessed:
+## Needs, once per Cloudflare account
 
-- **MX** (`10 <server>`, `20 <server-relay>`) and **SPF**
-  (`v=spf1 include:mxroute.com -all`) and **DMARC** — verified against
-  multiple live MXroute domains on this account.
-- **DKIM** — read per-domain from DirectAdmin's own zone
-  (`CMD_API_DNS_CONTROL`, the `x._domainkey` TXT) after the domain is created.
-  Never hardcoded.
+- The router Worker is deployed. Its name comes from `SUPPORT_MAIL_WORKER`,
+  default `support-mail`. It must accept any domain by default: `support@` and
+  `contact@` to the `support@` inbox, `privacy@` to the `privacy@` inbox,
+  anything else refused.
+- Chatwoot's own server-wide SMTP setting points at Cloudflare Email Sending.
+- The API token has DNS: Edit, Email Routing Rules: Edit, Zone Settings: Edit
+  and Email Sending: Edit for the zone.
 
 ## Inputs
 
 - `.supertools-state/00-prereqs.json`, `.supertools-state/05-domain-dns.json` (status: ok)
 - `.supertools-state/project.json` → `domain`
-- `MXROUTE_SERVER`, `MXROUTE_USERNAME`, `MXROUTE_API_KEY` (DirectAdmin derives from these)
 - `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
 
 ## What setup.mjs does
 
-1. **Ensure the DirectAdmin domain** for `<domain>` on MXroute. If DA demands
-   ownership proof, it adds the verification TXT to Cloudflare, waits for it
-   to resolve, and retries.
-2. **Ensure mailboxes** `support@` and `privacy@`. Passwords come from
-   `MXROUTE_SUPPORT_PASSWORD` / `MXROUTE_PRIVACY_PASSWORD` if set, else a
-   strong password is generated and persisted to `.env` (skill 08 needs them
-   for IMAP/SMTP). On a pre-existing mailbox with no stored password, the
-   password is reset so `.env` stays authoritative.
-3. **Read DKIM** from DirectAdmin for the domain.
-4. **Mirror DNS into Cloudflare** (root zone): MX ×2, SPF TXT, DMARC TXT,
-   DKIM TXT. Idempotent: exact matches skipped. Conflict handling is
-   purpose-aware — a differing SPF only conflicts with another SPF, DMARC
-   with DMARC, DKIM with any differing TXT at the `_domainkey` name; unrelated
-   TXT at the apex (e.g. a site-verification token) is left alone. After
-   ensuring the two MX records, any **foreign MX** at the apex halts the run
-   (a stale MX would split inbound mail) for manual resolution.
+1. Stops if the domain is a subdomain of its zone, if the router Worker is
+   missing, or if the root already has another mail provider, SPF or
+   catch-all rule. It never replaces a working mail setup.
+2. Adds a DMARC record that only watches (`p=none`), if there is none.
+   Otherwise Cloudflare adds one that rejects.
+3. Points the catch-all rule at the router Worker, then turns routing on.
+   Cloudflare adds the MX, SPF and DKIM records.
+4. Turns on sending for the domain. This adds records under `cf-bounce.<domain>`
+   and one DKIM record. Skill 06's `email.<domain>` is untouched.
 
 ## Steps
 
@@ -62,33 +60,28 @@ Mail DNS is unforgiving, so nothing here is guessed:
 2. ```sh
    node .skills/07-email-mailboxes/verify.mjs
    ```
-   Confirms both mailboxes exist (DA), the DNS resolves publicly, DKIM is
-   present, and an IMAP login succeeds for each mailbox.
-3. Stage candidate, then **in-line council** + **collab review**
+   Confirms the rule, routing and sending are on, and that MX, SPF and DMARC
+   resolve publicly.
+3. Run skill 08 straight after. Until its inboxes exist, Chatwoot ignores mail
+   for these addresses.
+4. Stage candidate, then **in-line council** + **collab review**
    (`node .skills/_collab-review/run.mjs 07-email-mailboxes`). Both must
    approve before finalizing.
 
 ## Output
 
-- DirectAdmin domain + `support@` / `privacy@` mailboxes on MXroute.
-- Cloudflare root DNS: MX ×2, SPF, DMARC, DKIM.
-- `.env`: `MXROUTE_SUPPORT_PASSWORD`, `MXROUTE_PRIVACY_PASSWORD`.
+- Cloudflare: catch-all rule, routing on, sending on, and their DNS records.
 - `.supertools-state/07-email-mailboxes.json` — receipt.
-- Raw artifacts under `.supertools-state/07-email-mailboxes/`:
-  - `da-dns.json` — the DirectAdmin zone read (DKIM source)
-  - `cf-records.json` — records ensured in Cloudflare
-  - `setup-output.log`, `verify-output.log`
+- `.supertools-state/07-email-mailboxes/before.json` — mail records and rule
+  as they were before the run.
 
-## Idempotency
-
-Re-runnable. Domain/mailbox creation no-op when present. DNS exact matches
-skipped. Passwords reused from `.env` when present.
+Re-runnable. Steps already done are skipped.
 
 ## Common failure modes
 
 | Symptom | Fix |
 |---|---|
-| `You do not own that domain` on first run | Expected — setup creates it. If creation needs ownership proof, it adds the TXT + waits automatically. |
-| `DNS conflict for TXT ...` | A differing SPF/DMARC/DKIM already exists at that name. Resolve in the CF dashboard, then re-run. |
-| IMAP login fails in verify | Mailbox password in `.env` is stale. Delete the `MXROUTE_*_PASSWORD` line and re-run setup to reset it. |
-| `DA DNS read failed` / no DKIM | DirectAdmin hadn't generated the DKIM yet. Re-run after a minute. |
+| `already has mail set up` | The root domain has another provider. Move its mail first, remove its MX, SPF or rule, then re-run. |
+| 403 from Cloudflare | The token lacks one of the permissions above for this zone. |
+| `550 Address does not exist` or `Email sending is not enabled` right after setup | New settings take about a minute to spread. Try again. |
+| Mail is accepted but never shows in Chatwoot | Skill 08 hasn't made the inbox, or its address is spelled differently. |

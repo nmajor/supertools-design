@@ -76,7 +76,7 @@ ad hoc against any artifact, not as pipeline steps.
 | 04-logo              | SVG wordmark + favicon/OG set, drawn in the export's brand |
 | 05-domain-dns        | Cloudflare CAA baseline |
 | 06-email-transactional | Ahasend send domain + SPF/DKIM/DMARC + send key |
-| 07-email-mailboxes   | MXroute support@ / privacy@ mailboxes + inbound DNS |
+| 07-email-mailboxes   | support@ / contact@ / privacy@ through Cloudflare (no mailboxes) |
 | 08-support-chat      | Chatwoot account + website widget + email inboxes |
 | 09-forms             | /api/contact + /api/privacy → Chatwoot |
 | 10-analytics         | Rybbit snippet + typed event taxonomy |

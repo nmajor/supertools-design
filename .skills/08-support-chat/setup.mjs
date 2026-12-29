@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 08-support-chat setup.
-// Chatwoot account + website widget + support/privacy email inboxes (IMAP/SMTP
-// to the MXroute mailboxes). Adapted from the tmp support POC onto _shared.
+// Chatwoot account + website widget + support/privacy email inboxes. Mail comes
+// in through the router Worker (skill 07) and goes out through Chatwoot's own
+// server-wide SMTP setting, so inboxes hold no mail login.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -33,24 +34,27 @@ async function readProject() {
   return { domain: j.domain, projectName: brand };
 }
 
+// `domain` is the mail domain, never www: Chatwoot builds reply addresses from
+// it. The feature makes replies come from the inbox's own address.
+const mailSettings = (domain) => ({ domain, support_email: `support@${domain}`, features: { reply_mailer_migration: true } });
+
 async function ensureAccount(projectName, domain) {
   if (process.env.CHATWOOT_ACCOUNT_ID) {
     const got = await platform(`/platform/api/v1/accounts/${process.env.CHATWOOT_ACCOUNT_ID}`);
     if (got.ok) {
       log(`[account] reusing ${process.env.CHATWOOT_ACCOUNT_ID} (${got.body.name})`);
-      if (got.body.name !== projectName) {
-        await platform(`/platform/api/v1/accounts/${process.env.CHATWOOT_ACCOUNT_ID}`, {
-          method: 'PATCH', body: JSON.stringify({ name: projectName }),
-        });
-        log(`[account] renamed → ${projectName}`);
-      }
+      const upd = await platform(`/platform/api/v1/accounts/${process.env.CHATWOOT_ACCOUNT_ID}`, {
+        method: 'PATCH', body: JSON.stringify({ name: projectName, ...mailSettings(domain) }),
+      });
+      if (!upd.ok) die(`Update account failed (${upd.status}): ${JSON.stringify(upd.body).slice(0, 200)}`);
+      if (got.body.name !== projectName) log(`[account] renamed → ${projectName}`);
       return Number(process.env.CHATWOOT_ACCOUNT_ID);
     }
     log('[account] CHATWOOT_ACCOUNT_ID set but not found — creating fresh');
   }
   const created = await platform('/platform/api/v1/accounts', {
     method: 'POST',
-    body: JSON.stringify({ name: projectName, locale: 'en', domain: `www.${domain}`, support_email: `support@${domain}` }),
+    body: JSON.stringify({ name: projectName, locale: 'en', ...mailSettings(domain) }),
   });
   if (!created.ok) die(`Chatwoot create account failed (${created.status}): ${JSON.stringify(created.body)}`);
   log(`[account] created ${created.body.id} (${projectName})`);
@@ -111,26 +115,18 @@ async function ensureWebsiteInbox(accountId, projectName, domain, existing) {
   return r.body;
 }
 
-async function ensureEmailInbox(accountId, name, email, password, projectName, domain, existing) {
-  const server = process.env.MXROUTE_SERVER;
+async function ensureEmailInbox(accountId, name, email, projectName, existing) {
   // Channel attributes WITHOUT `type` — `type` is required on create but
   // immutable on update (including it in a PATCH returns 500).
   const channelAttrs = {
     email,
-    imap_enabled: true, imap_login: email, imap_password: password,
-    imap_address: server, imap_port: 993, imap_enable_ssl: true,
-    smtp_enabled: true, smtp_login: email, smtp_password: password,
-    smtp_address: server, smtp_port: 465, smtp_domain: domain,
-    smtp_enable_ssl_tls: true, smtp_enable_starttls_auto: false,
-    smtp_openssl_verify_mode: 'none', smtp_authentication: 'login',
+    imap_enabled: false, smtp_enabled: false, verified_for_sending: true,
   };
   const found = existing.find((i) => i.name === name);
   if (found) {
-    // PATCH the channel so re-runs correct IMAP/SMTP drift + refreshed
-    // MXroute passwords (the documented stale-password recovery path).
-    // A failed refresh is a hard error — silently keeping a stale channel
-    // would defeat the recovery path.
-    log(`[inbox] ${name} exists (${found.id}) — refreshing IMAP/SMTP`);
+    // PATCH the channel so re-runs correct drift. An inbox left on its own
+    // mail login would skip the shared setup, so a failed update is an error.
+    log(`[inbox] ${name} exists (${found.id}) — refreshing mail settings`);
     const upd = await app(`/api/v1/accounts/${accountId}/inboxes/${found.id}`, {
       method: 'PATCH', body: JSON.stringify({ channel: channelAttrs }),
     });
@@ -210,7 +206,7 @@ function widgetSnippet(websiteToken) {
 
 async function main() {
   loadEnv();
-  requireEnv(['CHATWOOT_HOST', 'CHATWOOT_PLATFORM_ACCESS_TOKEN', 'CHATWOOT_ACCESS_TOKEN', 'MXROUTE_SERVER', 'MXROUTE_SUPPORT_PASSWORD', 'MXROUTE_PRIVACY_PASSWORD']);
+  requireEnv(['CHATWOOT_HOST', 'CHATWOOT_PLATFORM_ACCESS_TOKEN', 'CHATWOOT_ACCESS_TOKEN']);
   await fs.mkdir(STATE_SUB, { recursive: true });
 
   const { domain, projectName } = await readProject();
@@ -220,8 +216,8 @@ async function main() {
 
   const existing = await listInboxes(accountId);
   const web = await ensureWebsiteInbox(accountId, projectName, domain, existing);
-  const support = await ensureEmailInbox(accountId, 'Support email', `support@${domain}`, process.env.MXROUTE_SUPPORT_PASSWORD, projectName, domain, existing);
-  const privacy = await ensureEmailInbox(accountId, 'Privacy email', `privacy@${domain}`, process.env.MXROUTE_PRIVACY_PASSWORD, projectName, domain, existing);
+  const support = await ensureEmailInbox(accountId, 'Support email', `support@${domain}`, projectName, existing);
+  const privacy = await ensureEmailInbox(accountId, 'Privacy email', `privacy@${domain}`, projectName, existing);
 
   for (const inbox of [web, support, privacy]) await ensureOwnerMember(accountId, inbox.id, owner.id);
 

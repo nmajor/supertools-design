@@ -20,7 +20,7 @@ plus existing `/contact` `/privacy-request` `/terms` `/privacy` `/refund`.
 ## Stack (already scaffolded — skills 00–13)
 TanStack Start · React 19 · Vite 8 · Tailwind 4 (CSS `@theme`, tokens already
 wired) · Cloudflare Workers (`wrangler`). Brand/logo/OG, shell, DNS/CAA,
-Ahasend email, MXroute + Chatwoot, forms (`/api/contact`,`/api/privacy`),
+Ahasend email, Cloudflare support mail + Chatwoot, forms (`/api/contact`,`/api/privacy`),
 Rybbit analytics (`src/lib/analytics.ts`), legal pages, Polar **sandbox**
 products, Healthchecks heartbeat are all DONE. Reuse them; do not rebuild them.
 

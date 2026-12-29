@@ -51,7 +51,7 @@ Three tracks live in `.skills/`.
 | `04-logo` | SVG wordmark + favicon / apple-touch / OG set, in the export's brand |
 | `05-domain-dns` | Cloudflare CAA baseline |
 | `06-email-transactional` | send domain + SPF/DKIM/DMARC + verified send key |
-| `07-email-mailboxes` | real mailboxes + inbound DNS |
+| `07-email-mailboxes` | `support@`, `contact@`, `privacy@` through Cloudflare, no mailboxes; outreach mail stays separate |
 | `08-support-chat` | support account + website widget + email inboxes |
 | `09-forms` | `/api/contact` + `/api/privacy` wired to the support inbox |
 | `10-analytics` | analytics snippet + typed event taxonomy |
