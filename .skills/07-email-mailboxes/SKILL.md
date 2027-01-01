@@ -15,13 +15,16 @@ mail lands in.
 |---|---|---|---|
 | Support | `support@`, `contact@`, `privacy@` on the root domain | Cloudflare → router Worker → Chatwoot | Chatwoot → Cloudflare Email Sending |
 | App mail: sign-in links, receipts, alerts | `email.<domain>` (skill 06), reply-to `support@` | Replies arrive as support mail | Ahasend, from the app |
-| Outreach | Never on this setup | Not set up by these skills | A separate provider, chosen per project |
+| Outreach, only if the project does it | `nick@` on the root domain | Cloudflare → router Worker → one shared Google inbox | Backlink Operator or Parasite Operator, through that Google inbox |
 
 - **Never send outreach, campaigns or cold email through Cloudflare or
   Ahasend.** Both are for mail a customer's own action triggered. A complaint
   there would take down support mail for every project on the account.
 - Never put an outreach address in Chatwoot, or a support address in an
   outreach tool.
+- These skills don't set up outreach. Every project shares one Google inbox,
+  with one address per app. To add a project, follow the
+  [outreach guide](https://github.com/nmajor/support-inbox/blob/main/docs/outreach-email.md).
 - A project holds no mailbox password, IMAP or SMTP setting.
 
 ## Needs, once per Cloudflare account
